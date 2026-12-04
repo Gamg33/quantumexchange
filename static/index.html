@@ -104,16 +104,21 @@
       <h2>Where to sell my ore</h2>
       <form id="mineForm" class="controls" autocomplete="off">
         <label>Ore or mineral<select id="ore"></select></label>
+        <fieldset class="seg" id="formPick"><legend>What's in your hold?</legend>
+          <label><input type="radio" name="form" value="raw" checked> Raw ore <span>straight from mining</span></label>
+          <label><input type="radio" name="form" value="refined"> Refined <span>collected from a refinery</span></label>
+        </fieldset>
         <label>Amount (SCU)<input id="oreScu" type="number" min="0" step="0.01" value="32" inputmode="decimal"></label>
         <label>Price trust<select id="oreConf"><option value="high">Only fresh prices</option><option value="medium" selected>Fresh and recent</option><option value="low">Include old prices</option></select></label>
       </form>
       <div id="oreBest"></div>
       <ol id="oreSpots" class="alts"></ol>
+      <p id="oreCompare" class="compare"></p>
     </div>
     <div class="panel">
-      <div class="panel-head"><h2>What to mine right now</h2><span class="muted small">Best sell price per SCU for each ore</span></div>
-      <div class="scroll"><table class="clickable"><thead><tr><th>Ore / mineral</th><th>Form</th><th class="num">Best price</th><th>Sell at</th><th>Trust</th></tr></thead><tbody id="oreRows"></tbody></table></div>
-      <p class="muted small">Raw ore sells at refineries and some mining terminals. Refined minerals sell at normal commodity terminals; refining takes time and costs a fee, so compare both. Click an ore to see where to sell it.</p>
+      <div class="panel-head"><h2>What pays best right now</h2><span class="muted small">Best price per SCU, raw and refined</span></div>
+      <div class="scroll"><table class="clickable ores"><thead><tr><th>Ore / mineral</th><th class="num">Raw ore</th><th>Sell raw at</th><th class="num">Refined</th><th>Sell refined at</th></tr></thead><tbody id="oreRows"></tbody></table></div>
+      <p class="muted small"><b>Raw ore</b> is what comes out of your mining ship, for example "Gold (Ore)". <b>Refined</b> is what you collect after a refinery job, just "Gold". They sell at different places. Refining costs time and a fee, and you get less SCU back than you put in, so the refined price isn't free money. Gems like Hadanite are sold as they are. Click a row to see where to sell it.</p>
     </div>
   </div>
 </section>

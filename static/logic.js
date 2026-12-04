@@ -15,9 +15,20 @@ function spreads(rows,minConfidence='medium'){const floor=RANK[minConfidence]??R
  return [...out.values()].filter(s=>s.buy&&s.sell).map(s=>({...s,margin:s.sell-s.buy,pct:(s.sell-s.buy)/s.buy*100})).sort((a,b)=>b.pct-a.pct)}
 // Mining: where to sell a given ore or mineral, best price first.
 function sellSpots(rows,commodity,scu,minConfidence='medium'){const floor=RANK[minConfidence]??RANK.medium;
- return rows.filter(r=>r.commodity===commodity&&r.sell>0&&RANK[r.confidence??'high']>=floor).map(r=>({terminal:r.terminal,kind:r.kind||'trade',price:r.sell,total:r.sell*(scu>0?scu:0),confidence:r.confidence??'high',age:r.age??null,outlier:!!r.sell_outlier})).sort((a,b)=>b.price-a.price)}
+ return rows.filter(r=>r.commodity===commodity&&r.sell>0&&RANK[r.confidence??'high']>=floor).map(r=>({terminal:r.terminal,where:locationOf(r),refinery:!!r.is_refinery,kind:r.kind||'trade',price:r.sell,total:r.sell*(scu>0?scu:0),confidence:r.confidence??'high',age:r.age??null,outlier:!!r.sell_outlier})).sort((a,b)=>b.price-a.price)}
 // Mining: best current sell price for each mineable commodity, to decide what to go after.
 function bestOres(rows,isOre,minConfidence='medium'){const floor=RANK[minConfidence]??RANK.medium,best=new Map();
  for(const r of rows){if(!(r.sell>0)||!isOre(r)||RANK[r.confidence??'high']<floor)continue;const b=best.get(r.commodity);if(!b||r.sell>b.price)best.set(r.commodity,{commodity:r.commodity,kind:r.kind||'trade',price:r.sell,terminal:r.terminal,confidence:r.confidence??'high',age:r.age??null})}
  return [...best.values()].sort((a,b)=>b.price-a.price)}
-if(typeof module!=='undefined')module.exports={routes,ageLabel,spreads,sellSpots,bestOres};
+// Mining: group each mineral's raw and refined forms ("Gold (Ore)" + "Gold") into one family.
+// UEX links the pair both ways with id_parent; is_raw / is_refined say which is which.
+const SUFFIX=/\s*\((ore|raw)\)\s*$/i;
+function oreFamilies(flags,rows){const byId=new Map(),fam=new Map();for(const [n,f] of Object.entries(flags||{}))if(f.id)byId.set(f.id,n);
+ const add=(base,form,name)=>{const f=fam.get(base)||{name:base,raw:null,refined:null};f[form]=name;fam.set(base,f)};
+ const mineable=n=>{const f=(flags||{})[n];return f&&(f.is_raw||f.is_mineral||f.is_extractable)};
+ const names=new Set([...Object.keys(flags||{}).filter(mineable),...(rows||[]).filter(r=>r.kind==='raw').map(r=>r.commodity)]);
+ for(const n of names){const f=(flags||{})[n]||{},partner=f.id_parent?byId.get(f.id_parent):null,raw=f.is_raw||(!f.is_refined&&(SUFFIX.test(n)||(rows||[]).some(r=>r.kind==='raw'&&r.commodity===n)));
+  const base=raw?(partner&&flags[partner]?.is_refined?partner:n.replace(SUFFIX,'')):n;add(base,raw?'raw':'refined',n)}
+ return [...fam.values()].sort((a,b)=>a.name.localeCompare(b.name))}
+function locationOf(r){return [r.system,r.planet,r.orbit].filter(Boolean).join(' › ')}
+if(typeof module!=='undefined')module.exports={routes,ageLabel,spreads,sellSpots,bestOres,oreFamilies,locationOf};

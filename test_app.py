@@ -18,7 +18,7 @@ def uex(rows, status='ok'):
     return response
 
 
-def api(trade, raw=(), commodities=(), raw_status='ok'):
+def api(trade, raw=(), commodities=(), raw_status='ok', terminals=()):
     """Patch urlopen so each UEX endpoint gets its own response."""
     def route(req, timeout=None):
         url = req.full_url
@@ -26,6 +26,8 @@ def api(trade, raw=(), commodities=(), raw_status='ok'):
             return uex(list(raw), raw_status)
         if url.endswith('commodities'):
             return uex(list(commodities))
+        if url.endswith('terminals'):
+            return uex(list(terminals))
         return uex(trade) if isinstance(trade, list) else trade
     return patch('urllib.request.urlopen', side_effect=route)
 
@@ -89,11 +91,13 @@ class Collector(unittest.TestCase):
 
 
     def test_ore_prices_and_flags(self):
-        ore = {'commodity_name': 'Quantanium (Ore)', 'terminal_name': 'CRU-L1 Refinery', 'price_sell': 88,
+        ore = {'commodity_name': 'Quantanium (Ore)', 'terminal_name': 'CRU-L1 Refinery', 'id_terminal': 7, 'price_sell': 88,
                'price_sell_avg': 85, 'date_modified': NOW - 300}
         flags = [{'name': 'Quantanium (Ore)', 'id': 5, 'is_raw': 1, 'is_extractable': 1},
                  {'name': 'Gold', 'id': 1, 'is_refined': 1, 'is_mineral': 1}]
-        with api([GOLD_A], raw=[ore], commodities=flags), patch('time.time', return_value=NOW):
+        terms = [{'id': 7, 'name': 'CRU-L1 Refinery', 'star_system_name': 'Stanton', 'planet_name': 'Crusader',
+                  'orbit_name': 'CRU-L1', 'is_refinery': 1}]
+        with api([GOLD_A], raw=[ore], commodities=flags, terminals=terms), patch('time.time', return_value=NOW):
             self.assertEqual(app.collect(), (2, 0))
             with app.connect() as c:
                 data = app.market(c, NOW)
@@ -101,6 +105,9 @@ class Collector(unittest.TestCase):
         self.assertEqual(kinds, {'Gold': 'trade', 'Quantanium (Ore)': 'raw'})
         self.assertEqual(data['commodities']['Quantanium (Ore)']['is_raw'], 1)
         self.assertEqual(data['commodities']['Gold']['is_mineral'], 1)
+        where = {r['commodity']: (r['system'], r['planet'], r['orbit'], r['is_refinery']) for r in data['rows']}
+        self.assertEqual(where['Quantanium (Ore)'], ('Stanton', 'Crusader', 'CRU-L1', 1))
+        self.assertEqual(where['Gold'], (None, None, None, None))
 
     def test_ore_failure_keeps_trade_prices(self):
         with api([GOLD_A], raw_status='requests_limit_reached'):

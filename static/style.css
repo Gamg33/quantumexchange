@@ -163,3 +163,17 @@ footer p{margin:6px 0}
 .ore-best .profit{margin-bottom:6px}
 .vs{color:var(--muted);font-size:13px;font-weight:500}
 .moves,.alts,.cards,.steps{grid-template-columns:minmax(0,1fr)}
+.seg{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.seg legend{color:var(--muted);font-size:13px;margin-bottom:6px;padding:0}
+.seg label{display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg2);color:var(--text);cursor:pointer;font-size:14px}
+.seg label span{color:var(--muted);font-size:12px}
+.seg label:has(input:checked){border-color:var(--cyan);background:#12384a}
+.seg label:has(input:disabled){opacity:.45;cursor:not-allowed}
+.seg input{accent-color:var(--cyan);margin:0}
+.where{display:block;color:var(--muted);font-size:13px}
+.compare{background:var(--bg2);border:1px dashed var(--line2);border-radius:10px;padding:12px;font-size:14px;margin:12px 0 0}
+.compare:empty{display:none}
+.ores td{white-space:normal}
+.ores td.num{white-space:nowrap}
+.alts .what span.tagsm{display:inline-block;color:#9cc7ea;font-size:11px;white-space:nowrap}
+.alts .what span{white-space:normal}

@@ -16,4 +16,11 @@ assert.equal(routes(ore,100,5000,30,0,1,'low').length,0);
 const ss=sellSpots(ore,'Quantanium (Ore)',10);assert.deepEqual(ss.map(x=>x.terminal),['R1','R3']);assert.equal(ss[0].total,880);
 assert.equal(sellSpots(ore,'Quantanium (Ore)',10,'low')[0].terminal,'R2');
 assert.equal(bestOres(ore,r=>r.kind==='raw')[0].price,88);
+const {oreFamilies,locationOf}=require('./static/logic');
+const fl={'Quantainium':{id:58,id_parent:59,is_refined:1,is_mineral:1},'Quantainium (Raw)':{id:59,id_parent:58,is_raw:1,is_mineral:1},'Gold':{id:33,id_parent:34,is_refined:1,is_mineral:1},'Gold (Ore)':{id:34,id_parent:33,is_raw:1,is_mineral:1},'Hadanite':{id:36,id_parent:0,is_raw:1,is_mineral:1},'Medical Supplies':{id:50}};
+const fams=oreFamilies(fl,[]);assert.deepEqual(fams.map(f=>f.name),['Gold','Hadanite','Quantainium']);
+assert.deepEqual(fams[2],{name:'Quantainium',raw:'Quantainium (Raw)',refined:'Quantainium'});assert.deepEqual(fams[1],{name:'Hadanite',raw:'Hadanite',refined:null});
+// Without UEX flags, fall back to the "(Ore)" / "(Raw)" suffix of raw price rows.
+assert.deepEqual(oreFamilies({},[{kind:'raw',commodity:'Iron (Ore)'}]),[{name:'Iron',raw:'Iron (Ore)',refined:null}]);
+assert.equal(locationOf({system:'Stanton',planet:'Crusader',orbit:'CRU-L1'}),'Stanton › Crusader › CRU-L1');assert.equal(locationOf({}),'');
 console.log('Route tests passed');

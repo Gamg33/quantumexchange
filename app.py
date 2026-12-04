@@ -42,6 +42,8 @@ def init():
         c.execute('''CREATE TABLE IF NOT EXISTS commodities (
             name TEXT PRIMARY KEY, id INTEGER, id_parent INTEGER, is_raw INTEGER, is_refined INTEGER,
             is_mineral INTEGER, is_extractable INTEGER, is_illegal INTEGER)''')
+        c.execute('''CREATE TABLE IF NOT EXISTS terminals (
+            id INTEGER PRIMARY KEY, name TEXT, star_system TEXT, planet TEXT, orbit TEXT, is_refinery INTEGER)''')
         c.execute('CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)')
 
 
@@ -116,6 +118,21 @@ def collect_commodities(c, now):
     set_state(c, commodities_at=now)
 
 
+def collect_terminals(c, now):
+    """Where each terminal is (system, planet, orbit) and whether it's a refinery: refresh daily."""
+    st = get_state(c)
+    if st.get('terminals_at') and now - int(st['terminals_at']) < 86400:
+        return
+    payload = fetch('terminals')
+    if payload.get('status') != 'ok' or not isinstance(payload.get('data'), list):
+        raise ValueError('Invalid UEX terminals response')
+    rows = [(x['id'], x.get('name'), x.get('star_system_name'), x.get('planet_name'), x.get('orbit_name'),
+             int(bool(x.get('is_refinery')))) for x in payload['data'] if isinstance(x, dict) and x.get('id')]
+    c.execute('DELETE FROM terminals')
+    c.executemany('INSERT OR REPLACE INTO terminals VALUES (?,?,?,?,?,?)', rows)
+    set_state(c, terminals_at=now)
+
+
 def collect():
     now = int(time.time())
     bucket = now // 3600 * 3600
@@ -136,6 +153,10 @@ def collect():
                 collect_commodities(c, now)
             except Exception as e:
                 notes.append('commodity list: %s' % e)
+            try:
+                collect_terminals(c, now)
+            except Exception as e:
+                notes.append('terminal list: %s' % e)
             c.execute('DELETE FROM snapshots WHERE bucket=?', (bucket,))
             c.executemany('INSERT OR REPLACE INTO snapshots (%s) VALUES (%s)'
                           % (','.join(COLUMNS), ','.join('?' * len(COLUMNS))), good)
@@ -164,12 +185,14 @@ def worker():
 
 def market(c, now):
     c.row_factory = sqlite3.Row
-    rows = [quality.annotate(dict(r), now) for r in
-            c.execute('SELECT * FROM snapshots WHERE bucket=(SELECT MAX(bucket) FROM snapshots)')]
+    rows = [quality.annotate(dict(r), now) for r in c.execute(
+        'SELECT s.*, t.star_system AS system, t.planet, t.orbit, t.is_refinery FROM snapshots s '
+        'LEFT JOIN terminals t ON t.id=s.terminal_id WHERE s.bucket=(SELECT MAX(bucket) FROM snapshots)')]
     st = get_state(c)
     updated = int(st['updated']) if st.get('updated') else None
     counts = {k: sum(1 for r in rows if r['confidence'] == k) for k in quality.LEVELS}
-    flags = {r['name']: {f: r[f] for f in FLAGS} for r in c.execute('SELECT * FROM commodities')}
+    flags = {r['name']: {'id': r['id'], 'id_parent': r['id_parent'], **{f: r[f] for f in FLAGS}}
+             for r in c.execute('SELECT * FROM commodities')}
     return {'rows': rows, 'commodities': flags, 'movers': movers(c), 'updated': updated, 'sync': quality.sync_health(updated, now),
             'last_error': st.get('last_error') or None, 'rejected': int(st.get('rejected') or 0),
             'confidence': counts}
