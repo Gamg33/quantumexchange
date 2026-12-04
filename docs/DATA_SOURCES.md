@@ -15,12 +15,21 @@ Endpoints that matter to us:
 | Endpoint | Refresh | What we use it for |
 | --- | --- | --- |
 | `commodities_prices_all` | hourly, 30 min cache | Every price at every terminal. Has `price_buy`/`price_sell` (latest report), `price_buy_avg`/`price_sell_avg`, stock fields, `status_buy`/`status_sell`, `container_sizes` and `date_modified`. **Used now.** |
+| `commodities_raw_prices_all` | hourly, 30 min cache | Sell prices for raw (unrefined) ore at every terminal: `price_sell`, `price_sell_avg`, `date_modified`. **Used now** for the Mining tab. |
+| `commodities` | per patch, 1 h cache | Flags per commodity: `is_raw`, `is_refined`, `is_mineral`, `is_extractable`, `is_illegal`, plus `id_parent`. **Used now** (refreshed daily) to tag ores, minerals and illegal goods. |
 | `commodities_prices_history` | hourly, 12 h cache | Per terminal and commodity history with `game_version`. Step 3 (charts) can backfill from this. |
 | `commodities_routes` | hourly, 30 min cache | UEX's own route list with distance (Gm), user trade counts and game version. Useful as a cross-check for step 2. |
 | `terminals_distances` | 12 h cache | Distance between two terminals in Gm. Needed for step 2 (profit per hour). |
 | `terminals`, `commodities`, `vehicles` | | Location, legality and ship cargo data for step 2. Field lists not checked yet. |
 
 What's missing: `commodities_prices_all` has no report count, no confidence score and no game version. So we work out confidence ourselves (below).
+
+## Mining notes
+
+- Raw ore and refined minerals are separate commodities in UEX (for example `Quantanium (Ore)` and `Quantanium`). The Mining tab lists both, so miners can compare selling raw against refining first.
+- `commodities_raw_prices` (per terminal) has week and month min/max/avg plus `game_version`; useful later for ore trend charts.
+- `refineries_yields` and `refineries_methods` exist but aren't read yet. They'd let us estimate whether refining is worth it.
+- "What's moving" compares each terminal with itself 24 h ago and takes the median change, so a terminal starting or stopping reports doesn't fake a move.
 
 ## Cross-check candidate: SC Trade Tools
 

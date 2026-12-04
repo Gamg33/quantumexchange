@@ -15,7 +15,7 @@ RETENTION = 90 * 86400
 SYNC_INTERVAL = 3600          # UEX refreshes commodities_prices_all hourly
 RETRY_MIN, RETRY_MAX = 300, 3600
 
-COLUMNS = ('bucket', 'commodity', 'terminal', 'commodity_id', 'terminal_id',
+COLUMNS = ('bucket', 'kind', 'commodity', 'terminal', 'commodity_id', 'terminal_id',
            'buy', 'buy_avg', 'sell', 'sell_avg', 'scu_buy', 'scu_sell_stock', 'scu_sell',
            'status_buy', 'status_sell', 'container_sizes', 'modified')
 
@@ -31,14 +31,17 @@ def init():
     with connect() as c:
         # v1 prototype table had no averages or status; it was never deployed, so replace it.
         old = [r[1] for r in c.execute('PRAGMA table_info(snapshots)')]
-        if old and 'buy_avg' not in old:
+        if old and 'kind' not in old:
             c.execute('DROP TABLE snapshots')
         c.execute('''CREATE TABLE IF NOT EXISTS snapshots (
-            bucket INTEGER, commodity TEXT, terminal TEXT, commodity_id INTEGER, terminal_id INTEGER,
+            bucket INTEGER, kind TEXT NOT NULL DEFAULT 'trade', commodity TEXT, terminal TEXT, commodity_id INTEGER, terminal_id INTEGER,
             buy REAL, buy_avg REAL, sell REAL, sell_avg REAL,
             scu_buy REAL, scu_sell_stock REAL, scu_sell REAL,
             status_buy INTEGER, status_sell INTEGER, container_sizes TEXT, modified INTEGER,
-            PRIMARY KEY (bucket, commodity, terminal))''')
+            PRIMARY KEY (bucket, kind, commodity, terminal))''')
+        c.execute('''CREATE TABLE IF NOT EXISTS commodities (
+            name TEXT PRIMARY KEY, id INTEGER, id_parent INTEGER, is_raw INTEGER, is_refined INTEGER,
+            is_mineral INTEGER, is_extractable INTEGER, is_illegal INTEGER)''')
         c.execute('CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT)')
 
 
@@ -53,7 +56,7 @@ def num(v):
     return f if f >= 0 else None
 
 
-def normalize(x, bucket):
+def normalize(x, bucket, kind='trade'):
     """Turn one UEX record into a row tuple, or None if it is unusable."""
     if not isinstance(x, dict) or not x.get('commodity_name') or not x.get('terminal_name'):
         return None
@@ -64,7 +67,7 @@ def normalize(x, bucket):
     if buy == 0 and sell == 0:
         return None
     modified = int(num(x.get('date_modified')) or num(x.get('date_added')) or 0)
-    return (bucket, x['commodity_name'], x['terminal_name'], x.get('id_commodity'), x.get('id_terminal'),
+    return (bucket, kind, x['commodity_name'], x['terminal_name'], x.get('id_commodity'), x.get('id_terminal'),
             buy, num(x.get('price_buy_avg')), sell, num(x.get('price_sell_avg')),
             num(x.get('scu_buy')), num(x.get('scu_sell_stock')), num(x.get('scu_sell')),
             x.get('status_buy'), x.get('status_sell'), x.get('container_sizes'), modified)
@@ -86,24 +89,58 @@ def fetch(resource):
         return json.load(r)
 
 
+def fetch_rows(resource, bucket, kind):
+    payload = fetch(resource)
+    if payload.get('status') != 'ok' or not isinstance(payload.get('data'), list) or not payload['data']:
+        raise ValueError('Invalid UEX %s response: status=%r' % (resource, payload.get('status')))
+    rows = [normalize(x, bucket, kind) for x in payload['data']]
+    good = [r for r in rows if r]
+    return good, len(rows) - len(good)
+
+
+FLAGS = ('is_raw', 'is_refined', 'is_mineral', 'is_extractable', 'is_illegal')
+
+
+def collect_commodities(c, now):
+    """Commodity flags (raw ore, refined, illegal...) change only with patches: refresh daily."""
+    st = get_state(c)
+    if st.get('commodities_at') and now - int(st['commodities_at']) < 86400:
+        return
+    payload = fetch('commodities')
+    if payload.get('status') != 'ok' or not isinstance(payload.get('data'), list):
+        raise ValueError('Invalid UEX commodities response')
+    rows = [(x['name'], x.get('id'), x.get('id_parent'), *[int(bool(x.get(f))) for f in FLAGS])
+            for x in payload['data'] if isinstance(x, dict) and x.get('name')]
+    c.execute('DELETE FROM commodities')
+    c.executemany('INSERT OR REPLACE INTO commodities VALUES (?,?,?,?,?,?,?,?)', rows)
+    set_state(c, commodities_at=now)
+
+
 def collect():
     now = int(time.time())
+    bucket = now // 3600 * 3600
     try:
-        payload = fetch('commodities_prices_all')
-        if payload.get('status') != 'ok' or not isinstance(payload.get('data'), list) or not payload['data']:
-            raise ValueError('Invalid UEX response: status=%r' % payload.get('status'))
-        bucket = now // 3600 * 3600
-        rows = [normalize(x, bucket) for x in payload['data']]
-        good = [r for r in rows if r]
-        rejected = len(rows) - len(good)
+        good, rejected = fetch_rows('commodities_prices_all', bucket, 'trade')
         if not good:
             raise ValueError('UEX response had no usable rows')
+        # Ore prices and commodity flags are extras: a failure there must not block trade prices.
+        notes = []
+        try:
+            raw, raw_rejected = fetch_rows('commodities_raw_prices_all', bucket, 'raw')
+            good += raw
+            rejected += raw_rejected
+        except Exception as e:
+            notes.append('ore prices: %s' % e)
         with connect() as c:
+            try:
+                collect_commodities(c, now)
+            except Exception as e:
+                notes.append('commodity list: %s' % e)
             c.execute('DELETE FROM snapshots WHERE bucket=?', (bucket,))
             c.executemany('INSERT OR REPLACE INTO snapshots (%s) VALUES (%s)'
                           % (','.join(COLUMNS), ','.join('?' * len(COLUMNS))), good)
             c.execute('DELETE FROM snapshots WHERE bucket<?', (now - RETENTION,))
-            set_state(c, updated=now, rows=len(good), rejected=rejected, last_error='')
+            set_state(c, updated=now, rows=len(good), rejected=rejected, last_error='; '.join(notes))
         return len(good), rejected
     except Exception as e:
         with connect() as c:
@@ -132,17 +169,50 @@ def market(c, now):
     st = get_state(c)
     updated = int(st['updated']) if st.get('updated') else None
     counts = {k: sum(1 for r in rows if r['confidence'] == k) for k in quality.LEVELS}
-    return {'rows': rows, 'updated': updated, 'sync': quality.sync_health(updated, now),
+    flags = {r['name']: {f: r[f] for f in FLAGS} for r in c.execute('SELECT * FROM commodities')}
+    return {'rows': rows, 'commodities': flags, 'movers': movers(c), 'updated': updated, 'sync': quality.sync_health(updated, now),
             'last_error': st.get('last_error') or None, 'rejected': int(st.get('rejected') or 0),
             'confidence': counts}
+
+
+def movers(c, hours=24):
+    """Median per-terminal price change over ~hours, per commodity.
+
+    Comparing each terminal with itself avoids fake moves when terminals
+    start or stop reporting, which would shift a plain average.
+    """
+    latest = c.execute('SELECT MAX(bucket) FROM snapshots').fetchone()[0]
+    if latest is None:
+        return []
+    prev = c.execute('SELECT MAX(bucket) FROM snapshots WHERE bucket<=?', (latest - hours * 3600,)).fetchone()[0]
+    if prev is None:
+        return []
+    pairs = c.execute(
+        'SELECT a.kind, a.commodity, a.buy, a.sell, b.buy, b.sell FROM snapshots a JOIN snapshots b '
+        'ON a.kind=b.kind AND a.commodity=b.commodity AND a.terminal=b.terminal '
+        'WHERE a.bucket=? AND b.bucket=? AND a.modified>=a.bucket-? AND b.modified>=b.bucket-?',
+        (latest, prev, quality.FRESH_MAX_AGE, quality.FRESH_MAX_AGE))
+    changes = {}
+    for kind, name, buy, sell, old_buy, old_sell in pairs:
+        side, new, old = ('sell', sell, old_sell) if sell and old_sell else ('buy', buy, old_buy)
+        if new and old:
+            changes.setdefault((kind, name, side), []).append((new - old) / old * 100)
+    out = []
+    for (kind, name, side), pcts in changes.items():
+        pcts.sort()
+        mid = len(pcts) // 2
+        median = pcts[mid] if len(pcts) % 2 else (pcts[mid - 1] + pcts[mid]) / 2
+        out.append({'commodity': name, 'kind': kind, 'side': side, 'pct': round(median, 2), 'terminals': len(pcts)})
+    out.sort(key=lambda m: -abs(m['pct']))
+    return out
 
 
 def history(c, now):
     c.row_factory = sqlite3.Row
     # Only average reports that were fresh when collected, so old reports don't flatten the trend.
     return [dict(r) for r in c.execute(
-        'SELECT bucket, commodity, AVG(NULLIF(buy,0)) AS buy, AVG(NULLIF(sell,0)) AS sell, COUNT(*) AS reports '
-        'FROM snapshots WHERE bucket>=? AND modified>=bucket-? GROUP BY bucket, commodity ORDER BY bucket',
+        'SELECT bucket, kind, commodity, AVG(NULLIF(buy,0)) AS buy, AVG(NULLIF(sell,0)) AS sell, COUNT(*) AS reports '
+        'FROM snapshots WHERE bucket>=? AND modified>=bucket-? GROUP BY bucket, kind, commodity ORDER BY bucket',
         (now - 7 * 86400, quality.FRESH_MAX_AGE))]
 
 
