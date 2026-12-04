@@ -7,4 +7,7 @@ const def=routes(q,100,500,30,0,1);assert.equal(def.length,1);assert.equal(def[0
 const all=routes(q,100,500,30,0,1,'low');assert.equal(all[0].to,'B');assert.equal(all[0].confidence,'low');
 assert.equal(routes(q,100,500,30,0,1,'high').length,0);
 assert.equal(ageLabel(120),'2 min ago');assert.equal(ageLabel(7200),'2 h ago');assert.equal(ageLabel(400000),'5 d ago');assert.equal(ageLabel(null),'unknown');
+const {spreads}=require('./static/logic');
+assert.equal(routes(q,100,500,30,0,1,'low','Z').length,0);assert.equal(routes(q,100,500,30,0,1,'low','A').length,2);
+const sp=spreads(q);assert.equal(sp[0].buyAt,'A');assert.equal(sp[0].sellAt,'C');assert.equal(sp[0].margin,4);
 console.log('Route tests passed');
