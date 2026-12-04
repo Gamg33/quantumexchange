@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m py_compile app.py
+      - run: python3 -m py_compile app.py quality.py
       - run: node --check static/app.js && node test.js
       - run: python3 -m unittest test_app.py
       - run: docker build -t qex .

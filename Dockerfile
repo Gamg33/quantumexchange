@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY app.py .
+COPY app.py quality.py ./
 COPY static static
 RUN mkdir /app/data && chown -R 10001:10001 /app
 USER 10001
