@@ -1,9 +1,143 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quantum Exchange</title><style>
-*{box-sizing:border-box}body{margin:0;background:#09121e;color:#d9e7f2;font:15px system-ui}header{padding:24px 5%;border-bottom:1px solid #263a4d;display:flex;justify-content:space-between;align-items:center}h1{font-size:24px;margin:0;color:#73e4e0}small{color:#8da7bd}main{max-width:1450px;margin:auto;padding:24px}nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}button,input,select{background:#14263a;color:inherit;border:1px solid #35516b;border-radius:6px;padding:10px;font:inherit}button{cursor:pointer}button.active{background:#246768}section{display:none}section.active{display:block}.panel{background:#101f30;border:1px solid #263a4d;border-radius:10px;padding:20px;margin-bottom:16px}.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:grid;gap:5px;color:#a6bfd3}table{width:100%;border-collapse:collapse}td,th{padding:12px;text-align:left;border-bottom:1px solid #263a4d}th{color:#8da7bd;font-size:12px;text-transform:uppercase}.scroll{overflow:auto}.green{color:#73e4b1}h2{font-size:20px}canvas{width:100%;height:240px}p{line-height:1.6}a{color:#73e4e0}.muted{color:#8da7bd}.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600}.c-high{background:#1d4d3a;color:#73e4b1}.c-medium{background:#4d4120;color:#f4d469}.c-low{background:#4d2328;color:#f49a9a}.flag{color:#f4bd69;cursor:help}#banner{display:none;background:#4d2328;color:#fbd;padding:12px 5%}#banner.show{display:block}
-</style><header><div><h1>QUANTUM // EXCHANGE</h1><small>Independent market intelligence</small></div><small id="status">Connecting…</small></header><div id="banner" role="alert"></div><main><nav id="nav"></nav>
-<section id="market" class="active"><div class="panel"><h2>Commodity market</h2><div class="controls"><input id="search" placeholder="Search commodity or terminal"><label><span><input id="hideLow" type="checkbox" checked> Hide low-confidence prices</span></label></div><p id="quality" class="muted"></p><div class="scroll"><table><thead><tr><th>Commodity</th><th>Terminal</th><th>Buy / SCU</th><th>Sell / SCU</th><th>Reported</th><th>Confidence</th></tr></thead><tbody id="marketRows"></tbody></table></div></div></section>
-<section id="routes"><div class="panel"><h2>Trade route calculator</h2><div class="controls"><label>Cargo SCU<input id="capacity" type="number" min="1" value="100"></label><label>Budget aUEC<input id="budget" type="number" min="1" value="100000"></label><label>Round trip minutes<input id="minutes" type="number" min="1" value="45"></label><label>Trip expenses<input id="cost" type="number" min="0" value="0"></label><label>Crew (including you)<input id="crew" type="number" min="1" value="3"></label><label>Price confidence<select id="minConf"><option value="high">High only</option><option value="medium" selected>Medium or better</option><option value="low">Include low (stale)</option></select></label><button id="calc">Calculate</button></div><p class="muted">Estimates assume full sale, manually entered duration, no losses and equal shares. Stock and route accessibility are not guaranteed. A route's confidence is the weaker of its two prices.</p><div class="scroll"><table><thead><tr><th>Commodity</th><th>Buy at</th><th>Sell at</th><th>SCU</th><th>Investment</th><th>Net profit</th><th>Profit/h</th><th>ROI</th><th>Per crew</th><th>Confidence</th><th>Oldest price</th></tr></thead><tbody id="routeRows"></tbody></table></div></div></section>
-<section id="history"><div class="panel"><h2>Market trends · last 7 days</h2><select id="commodity"></select><canvas id="chart" width="1000" height="240"></canvas><p id="historyNote" class="muted"></p></div></section>
-<section id="fleet"><div class="panel"><h2>Fleet registry</h2><form id="fleetForm" class="controls"><label>Ship<input name="name" required placeholder="RSI Galaxy"></label><label>SCU<input name="scu" type="number" min="0" required></label><label>Operating expense / trip<input name="expense" type="number" min="0" value="0" required></label><button>Add ship</button></form><div id="fleetRows"></div></div><div class="panel"><h2>Trade ledger</h2><form id="tradeForm" class="controls"><label>Ship / commodity<input name="name" required></label><label>Purchase cost<input name="buy" type="number" min="0" required></label><label>Sale revenue<input name="sell" type="number" min="0" required></label><label>Other expenses<input name="expense" type="number" min="0" value="0" required></label><button>Record trade</button></form><h3 id="total"></h3><div id="tradeRows"></div></div></section>
-<section id="alerts"><div class="panel"><h2>Price watchlist</h2><form id="alertForm" class="controls"><label>Commodity<input name="name" required></label><label>Condition<select name="kind"><option value="buy">Buy at or below</option><option value="sell">Sell at or above</option></select></label><label>Threshold<input name="threshold" type="number" min="0" required></label><button>Add alert</button></form><p class="muted">Alerts are evaluated in this browser when the market refreshes. No background notifications.</p><div id="alertRows"></div></div></section>
-<footer><small>Unofficial fan project · Data: <a href="https://uexcorp.space/">UEX Corporation</a> · Community reports, not live server quotes. Confidence: high = reported in the last 24 h and within 25% of the terminal's average; medium = 1 to 3 days old or unusual; low = older than 3 days. Fleet and watchlists are stored locally in your browser.</small></footer></main><script src="logic.js"></script><script src="app.js"></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quantum Exchange</title>
+<meta name="description" content="Unofficial Star Citizen trading companion: what to buy, where to sell, and how fresh the prices are.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#dashboard" aria-label="Quantum Exchange home"><span class="mark">QEX</span><span class="word">QUANTUM<br>EXCHANGE</span></a>
+  <nav id="nav" aria-label="Sections"></nav>
+  <div id="status" class="pill" title="When we last pulled prices from UEX">Connecting…</div>
+</header>
+<div id="banner" role="alert"></div>
+
+<main>
+<!-- DASHBOARD -->
+<section id="dashboard" class="active">
+  <div class="hero">
+    <p class="eyebrow">Star Citizen · fan-made trading terminal</p>
+    <h1>What to haul, where, right now</h1>
+    <p class="lead">Tell us your ship and budget. We'll show you what to buy, where to sell it, and how much you'll make, using the freshest community prices.</p>
+  </div>
+
+  <form id="plan" class="panel plan" autocomplete="off">
+    <label>Ship<select id="ship"></select></label>
+    <label>Cargo (SCU)<input id="capacity" type="number" min="1" value="46" inputmode="numeric"></label>
+    <label>Budget (aUEC)<input id="budget" type="number" min="1" value="100000" inputmode="numeric"></label>
+    <label>Start at<select id="from"><option value="">Anywhere</option></select></label>
+  </form>
+
+  <div class="grid two">
+    <article class="panel best" aria-live="polite">
+      <div class="best-head"><span class="tag">★ Best trade now</span><span id="bestConf"></span></div>
+      <div id="best"></div>
+    </article>
+    <div class="stack">
+      <div class="tiles">
+        <div class="tile"><span class="t-label">Data freshness</span><span id="kFresh" class="t-value">—</span><span id="kFreshSub" class="t-sub"></span></div>
+        <div class="tile"><span class="t-label">Prices tracked</span><span id="kPrices" class="t-value">—</span><span id="kPricesSub" class="t-sub"></span></div>
+        <div class="tile"><span class="t-label">Your logged profit</span><span id="kLedger" class="t-value">—</span><span class="t-sub">from your trade ledger</span></div>
+        <div class="tile"><span class="t-label">Alerts firing</span><span id="kAlerts" class="t-value">—</span><span id="kAlertsSub" class="t-sub"></span></div>
+      </div>
+      <div class="panel">
+        <h2>Other good runs</h2>
+        <ol id="alternatives" class="alts"></ol>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>Biggest price gaps</h2><span class="muted small">Cheapest place to buy vs. best place to sell, per SCU</span></div>
+    <div class="scroll"><table class="gaps"><thead><tr><th>Commodity</th><th>Buy at</th><th class="num">Buy</th><th>Sell at</th><th class="num">Sell</th><th class="num">Margin</th></tr></thead><tbody id="spreadRows"></tbody></table></div>
+  </div>
+</section>
+
+<!-- MARKETS -->
+<section id="markets">
+  <div class="panel">
+    <div class="panel-head"><h2>Commodity market</h2><span id="quality" class="muted small"></span></div>
+    <div class="controls">
+      <input id="search" type="search" placeholder="Search commodity or terminal" aria-label="Search">
+      <label class="check"><input id="hideLow" type="checkbox" checked> Hide old prices</label>
+    </div>
+    <div class="scroll"><table><thead><tr><th>Commodity</th><th>Terminal</th><th class="num">You buy at</th><th class="num">You sell at</th><th>Reported</th><th>Trust</th></tr></thead><tbody id="marketRows"></tbody></table></div>
+  </div>
+</section>
+
+<!-- ROUTES -->
+<section id="routes">
+  <div class="panel">
+    <div class="panel-head"><h2>Route finder</h2><span class="muted small">Uses the ship, cargo, budget and start from the dashboard</span></div>
+    <div class="controls">
+      <label>Round trip (minutes)<input id="minutes" type="number" min="1" value="45"></label>
+      <label>Trip costs (aUEC)<input id="cost" type="number" min="0" value="0"></label>
+      <label>Crew<input id="crew" type="number" min="1" value="1"></label>
+      <label>Price trust<select id="minConf"><option value="high">Only fresh prices</option><option value="medium" selected>Fresh and recent</option><option value="low">Include old prices</option></select></label>
+    </div>
+    <p class="muted small">Click a route to see the step-by-step plan. A route is only as trustworthy as its weaker price. Stock at the terminal isn't guaranteed.</p>
+    <div id="routePlan"></div>
+    <div class="scroll"><table class="clickable"><thead><tr><th>Commodity</th><th>Buy at</th><th>Sell at</th><th class="num">SCU</th><th class="num">Cost</th><th class="num">Profit</th><th class="num">Profit/h</th><th class="num">Per crew</th><th>Trust</th></tr></thead><tbody id="routeRows"></tbody></table></div>
+  </div>
+</section>
+
+<!-- TRENDS -->
+<section id="trends">
+  <div class="panel">
+    <div class="panel-head"><h2>Price trend · last 7 days</h2><select id="commodity" aria-label="Commodity"></select></div>
+    <canvas id="chart" width="1000" height="260"></canvas>
+    <div class="legend"><span class="sw buy"></span> Average buy price <span class="sw sell"></span> Average sell price</div>
+    <p id="historyNote" class="muted small"></p>
+  </div>
+</section>
+
+<!-- FLEET -->
+<section id="fleet">
+  <div class="grid two">
+    <div class="panel">
+      <h2>My ships</h2>
+      <p class="muted small">Ships you add here show up in the dashboard's ship picker.</p>
+      <form id="fleetForm" class="controls"><label>Ship<input name="name" required placeholder="Cutlass Black"></label><label>Cargo SCU<input name="scu" type="number" min="1" required></label><label>Costs per trip<input name="expense" type="number" min="0" value="0" required></label><button>Add ship</button></form>
+      <div id="fleetRows" class="cards"></div>
+    </div>
+    <div class="panel">
+      <h2>Trade ledger</h2>
+      <p class="muted small">Log your runs to see what you've actually earned.</p>
+      <form id="tradeForm" class="controls"><label>What<input name="name" required placeholder="Gold to Lorville"></label><label>Paid<input name="buy" type="number" min="0" required></label><label>Sold for<input name="sell" type="number" min="0" required></label><label>Other costs<input name="expense" type="number" min="0" value="0" required></label><button>Log trade</button></form>
+      <h3 id="total"></h3>
+      <div id="tradeRows" class="cards"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ALERTS -->
+<section id="alerts">
+  <div class="grid two">
+    <div class="panel">
+      <h2>Big money alert</h2>
+      <p class="muted small">Get flagged when any run with your current ship and budget makes at least this much.</p>
+      <form id="bigForm" class="controls"><label>Profit per run (aUEC)<input id="bigThreshold" type="number" min="1" placeholder="e.g. 50000"></label><button>Save</button><button type="button" id="notifyBtn" class="ghost">Allow browser notifications</button></form>
+      <p id="bigStatus"></p>
+    </div>
+    <div class="panel">
+      <h2>Price alerts</h2>
+      <form id="alertForm" class="controls"><label>Commodity<input name="name" required list="commodityList"></label><label>When<select name="kind"><option value="buy">I can buy at or below</option><option value="sell">I can sell at or above</option></select></label><label>Price (aUEC/SCU)<input name="threshold" type="number" min="0" required></label><button>Add alert</button></form>
+      <datalist id="commodityList"></datalist>
+      <div id="alertRows" class="cards"></div>
+    </div>
+  </div>
+  <p class="muted small">Alerts are checked in this browser every minute while the page is open. They're stored only on this device.</p>
+</section>
+</main>
+
+<footer>
+  <p>Unofficial fan project, not affiliated with Cloud Imperium Games. Prices: <a href="https://uexcorp.space/" rel="noopener">UEX Corp</a> community reports, not live server quotes.</p>
+  <p><b>Trust labels:</b> <span class="badge c-high">fresh</span> reported in the last 24 h and normal for that terminal · <span class="badge c-medium">recent</span> 1 to 3 days old, or unusual · <span class="badge c-low">old</span> older than 3 days.</p>
+</footer>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
