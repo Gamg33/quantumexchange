@@ -17,7 +17,7 @@
 
 <main>
 <!-- DASHBOARD -->
-<section id="dashboard" class="active">
+<section id="view-dashboard" class="active">
   <div class="hero">
     <p class="eyebrow">Star Citizen · fan-made trading terminal</p>
     <h1>What to haul, where, right now</h1>
@@ -50,18 +50,31 @@
     </div>
   </div>
 
-  <div class="panel">
-    <div class="panel-head"><h2>Biggest price gaps</h2><span class="muted small">Cheapest place to buy vs. best place to sell, per SCU</span></div>
-    <div class="scroll"><table class="gaps"><thead><tr><th>Commodity</th><th>Buy at</th><th class="num">Buy</th><th>Sell at</th><th class="num">Sell</th><th class="num">Margin</th></tr></thead><tbody id="spreadRows"></tbody></table></div>
+  <div class="grid two">
+    <div class="panel">
+      <div class="panel-head"><h2>Biggest price gaps</h2><span class="muted small">Cheapest place to buy vs. best place to sell, per SCU</span></div>
+      <div class="scroll"><table class="gaps"><thead><tr><th>Commodity</th><th>Buy at</th><th class="num">Buy</th><th>Sell at</th><th class="num">Sell</th><th class="num">Margin</th></tr></thead><tbody id="spreadRows"></tbody></table></div>
+    </div>
+    <div class="stack">
+      <div class="panel">
+        <div class="panel-head"><h2>What's moving</h2><span class="muted small">Typical change per terminal, last 24 h</span></div>
+        <ul id="movers" class="moves"></ul>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>For miners</h2><a href="#mining" class="small">Open mining →</a></div>
+        <ul id="minerTop" class="moves"></ul>
+      </div>
+    </div>
   </div>
 </section>
 
 <!-- MARKETS -->
-<section id="markets">
+<section id="view-markets">
   <div class="panel">
     <div class="panel-head"><h2>Commodity market</h2><span id="quality" class="muted small"></span></div>
     <div class="controls">
       <input id="search" type="search" placeholder="Search commodity or terminal" aria-label="Search">
+      <select id="kindFilter" aria-label="Type"><option value="">All goods</option><option value="trade">Trade goods</option><option value="raw">Raw ore</option></select>
       <label class="check"><input id="hideLow" type="checkbox" checked> Hide old prices</label>
     </div>
     <div class="scroll"><table><thead><tr><th>Commodity</th><th>Terminal</th><th class="num">You buy at</th><th class="num">You sell at</th><th>Reported</th><th>Trust</th></tr></thead><tbody id="marketRows"></tbody></table></div>
@@ -69,7 +82,7 @@
 </section>
 
 <!-- ROUTES -->
-<section id="routes">
+<section id="view-routes">
   <div class="panel">
     <div class="panel-head"><h2>Route finder</h2><span class="muted small">Uses the ship, cargo, budget and start from the dashboard</span></div>
     <div class="controls">
@@ -84,8 +97,34 @@
   </div>
 </section>
 
+<!-- MINING -->
+<section id="view-mining">
+  <div class="grid two">
+    <div class="panel best">
+      <h2>Where to sell my ore</h2>
+      <form id="mineForm" class="controls" autocomplete="off">
+        <label>Ore or mineral<select id="ore"></select></label>
+        <fieldset class="seg" id="formPick"><legend>What's in your hold?</legend>
+          <label><input type="radio" name="form" value="raw" checked> Raw ore <span>straight from mining</span></label>
+          <label><input type="radio" name="form" value="refined"> Refined <span>collected from a refinery</span></label>
+        </fieldset>
+        <label>Amount (SCU)<input id="oreScu" type="number" min="0" step="0.01" value="32" inputmode="decimal"></label>
+        <label>Price trust<select id="oreConf"><option value="high">Only fresh prices</option><option value="medium" selected>Fresh and recent</option><option value="low">Include old prices</option></select></label>
+      </form>
+      <div id="oreBest"></div>
+      <ol id="oreSpots" class="alts"></ol>
+      <p id="oreCompare" class="compare"></p>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>What pays best right now</h2><span class="muted small">Best price per SCU, raw and refined</span></div>
+      <div class="scroll"><table class="clickable ores"><thead><tr><th>Ore / mineral</th><th class="num">Raw ore</th><th>Sell raw at</th><th class="num">Refined</th><th>Sell refined at</th></tr></thead><tbody id="oreRows"></tbody></table></div>
+      <p class="muted small"><b>Raw ore</b> is what comes out of your mining ship, for example "Gold (Ore)". <b>Refined</b> is what you collect after a refinery job, just "Gold". They sell at different places. Refining costs time and a fee, and you get less SCU back than you put in, so the refined price isn't free money. Gems like Hadanite are sold as they are. Click a row to see where to sell it.</p>
+    </div>
+  </div>
+</section>
+
 <!-- TRENDS -->
-<section id="trends">
+<section id="view-trends">
   <div class="panel">
     <div class="panel-head"><h2>Price trend · last 7 days</h2><select id="commodity" aria-label="Commodity"></select></div>
     <canvas id="chart" width="1000" height="260"></canvas>
@@ -95,7 +134,7 @@
 </section>
 
 <!-- FLEET -->
-<section id="fleet">
+<section id="view-fleet">
   <div class="grid two">
     <div class="panel">
       <h2>My ships</h2>
@@ -114,7 +153,7 @@
 </section>
 
 <!-- ALERTS -->
-<section id="alerts">
+<section id="view-alerts">
   <div class="grid two">
     <div class="panel">
       <h2>Big money alert</h2>

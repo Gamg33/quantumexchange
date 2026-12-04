@@ -10,14 +10,17 @@ const badge = c => `<span class="badge c-${esc(c)}">${esc(TRUST[c] || c)}</span>
 const PRESETS = [['Avenger Titan', 8], ['Cutlass Black', 46], ['Freelancer', 66], ['Freelancer MAX', 120],
   ['Constellation Taurus', 174], ['Caterpillar', 576], ['C2 Hercules', 696], ['Hull C', 4608]];
 
-let market = [], history = [], selectedRoute = null;
+let market = [], history = [], flags = {}, moves = [], selectedRoute = null;
+const isIllegal = name => !!flags[name]?.is_illegal;
+const isOre = r => r.kind === 'raw' || !!(flags[r.commodity]?.is_mineral || flags[r.commodity]?.is_raw || flags[r.commodity]?.is_extractable);
+const ctag = (name, kind) => `${esc(name)}${kind === 'raw' || flags[name]?.is_raw ? '<span class="tagsm">raw ore</span>' : flags[name]?.is_refined && flags[name]?.is_mineral ? '<span class="tagsm">refined</span>' : ''}${isIllegal(name) ? '<span class="tagsm illegal" title="Restricted in some jurisdictions">illegal</span>' : ''}`;
 
 // ---------- local storage (per browser) ----------
 function load(k, fallback = []) { try { const v = JSON.parse(localStorage.getItem('qex:' + k)); return v ?? fallback; } catch { return fallback; } }
 function save(k, v) { try { localStorage.setItem('qex:' + k, JSON.stringify(v)); } catch {} }
 
 // ---------- navigation ----------
-const SECTIONS = {dashboard: 'Dashboard', markets: 'Markets', routes: 'Routes', trends: 'Trends', fleet: 'Fleet & ledger', alerts: 'Alerts'};
+const SECTIONS = {dashboard: 'Dashboard', markets: 'Markets', routes: 'Routes', mining: 'Mining', trends: 'Trends', fleet: 'Fleet & ledger', alerts: 'Alerts'};
 for (const [id, title] of Object.entries(SECTIONS)) {
   const b = document.createElement('button');
   b.textContent = title; b.dataset.id = id; b.type = 'button';
@@ -26,10 +29,12 @@ for (const [id, title] of Object.entries(SECTIONS)) {
 }
 function show() {
   const id = SECTIONS[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard';
-  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === id));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'view-' + id));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.id === id));
+  window.scrollTo(0, 0);
   if (id === 'trends') draw();
   if (id === 'routes') calculate();
+  if (id === 'mining') renderMining();
 }
 window.addEventListener('hashchange', show);
 
@@ -86,7 +91,7 @@ function planHTML(r) {
       <div class="facts"><span><b>${fmt2(r.roi)}%</b> return</span><span>Oldest price used: <b>${esc(ageLabel(r.oldest))}</b></span></div></div>
     <ol class="steps">
       <li><div>Fly to <b>${esc(r.from)}</b><span class="sub">${a.scu_buy ? `About ${fmt(a.scu_buy)} SCU reported in stock` : 'Stock not reported, check the terminal'}</span></div></li>
-      <li><div>Buy <b>${fmt(r.scu)} SCU of ${esc(r.commodity)}</b> at ${fmt2(a.buy)} aUEC/SCU<span class="sub">Costs ${fmt(r.investment)} aUEC${r.scu < planInputs().capacity ? ` · your budget fills ${fmt(r.scu)} of ${fmt(planInputs().capacity)} SCU` : ''}</span></div></li>
+      <li><div>Buy <b>${fmt(r.scu)} SCU of ${esc(r.commodity)}</b>${isIllegal(r.commodity) ? ' <span class="tagsm illegal">illegal</span>' : ''} at ${fmt2(a.buy)} aUEC/SCU<span class="sub">Costs ${fmt(r.investment)} aUEC${r.scu < planInputs().capacity ? ` · your budget fills ${fmt(r.scu)} of ${fmt(planInputs().capacity)} SCU` : ''}</span></div></li>
       <li><div>Fly to <b>${esc(r.to)}</b> and sell at ${fmt2(b.sell)} aUEC/SCU<span class="sub">You get ${fmt(sellTotal)} aUEC back${r.profit < r.scu * (b.sell - a.buy) ? ', minus trip costs' : ''}</span></div></li>
     </ol>
     <p class="muted small">Prices are community reports. Check the terminal price before you buy.</p>`;
@@ -110,16 +115,23 @@ function renderDashboard() {
     $('bestConf').innerHTML = badge(best[0].confidence);
   }
   $('alternatives').innerHTML = best.slice(1, 6).map((r, i) =>
-    `<li data-i="${i + 1}"><div class="what"><b>${esc(r.commodity)}</b><span>${esc(r.from)} → ${esc(r.to)}</span></div><div class="amt">+${fmt(r.profit)}<br>${badge(r.confidence)}</div></li>`
+    `<li data-i="${i + 1}"><div class="what"><b>${ctag(r.commodity)}</b><span>${esc(r.from)} → ${esc(r.to)}</span></div><div class="amt">+${fmt(r.profit)}<br>${badge(r.confidence)}</div></li>`
   ).join('') || '<li class="muted">Nothing else yet.</li>';
   $('alternatives').querySelectorAll('li[data-i]').forEach(li => li.onclick = () => {
     $('best').innerHTML = planHTML(best[+li.dataset.i]); $('bestConf').innerHTML = badge(best[+li.dataset.i].confidence);
     $('best').scrollIntoView({behavior: 'smooth', block: 'nearest'});
   });
 
-  const sp = spreads(market).slice(0, 8);
-  $('spreadRows').innerHTML = sp.map(s => `<tr><td><b>${esc(s.commodity)}</b></td><td>${esc(s.buyAt)}</td><td class="num">${fmt2(s.buy)}</td><td>${esc(s.sellAt)}</td><td class="num">${fmt2(s.sell)}</td><td class="num pos">+${fmt2(s.margin)} (${fmt2(s.pct)}%)</td></tr>`).join('')
+  const sp = spreads(market).slice(0, 10);
+  $('spreadRows').innerHTML = sp.map(s => `<tr><td><b>${ctag(s.commodity)}</b></td><td>${esc(s.buyAt)}</td><td class="num">${fmt2(s.buy)}</td><td>${esc(s.sellAt)}</td><td class="num">${fmt2(s.sell)}</td><td class="num pos">+${fmt2(s.margin)} (${fmt2(s.pct)}%)</td></tr>`).join('')
     || `<tr><td colspan="6" class="muted">No price gaps with fresh prices yet.</td></tr>`;
+
+  const mv = moves.slice(0, 6);
+  $('movers').innerHTML = mv.map(m => `<li><div class="what"><b>${ctag(m.commodity, m.kind)}</b> <span>${m.side} price · ${m.terminals} terminal${m.terminals > 1 ? 's' : ''}</span></div><span class="${m.pct >= 0 ? 'up' : 'down'}">${m.pct >= 0 ? '▲' : '▼'} ${fmt2(Math.abs(m.pct))}%</span></li>`).join('')
+    || '<li class="muted">Needs a day of price history. It builds up hourly.</li>';
+  const ores = bestOres(market, isOre).slice(0, 4);
+  $('minerTop').innerHTML = ores.map(o => `<li><div class="what"><b>${ctag(o.commodity, o.kind)}</b> <span>at ${esc(o.terminal)}</span></div><span class="up">${fmt2(o.price)}/SCU</span></li>`).join('')
+    || '<li class="muted">No fresh ore prices yet.</li>';
 
   const counts = market.reduce((m, r) => (m[r.confidence] = (m[r.confidence] || 0) + 1, m), {});
   $('kPrices').textContent = fmt(market.length);
@@ -134,18 +146,19 @@ function price(v, out, avg) {
   return fmt2(v) + (out ? ` <span class="flag" title="Unusual: more than 25% away from this terminal's average (${esc(fmt2(avg))})">⚠</span>` : '');
 }
 function renderMarket() {
-  const q = $('search').value.toLowerCase(), hide = $('hideLow').checked;
-  const rows = market.filter(r => (!hide || r.confidence !== 'low') && (r.commodity + ' ' + r.terminal).toLowerCase().includes(q)).slice(0, 500);
-  $('marketRows').innerHTML = rows.map(r => `<tr><td><b>${esc(r.commodity)}</b></td><td>${esc(r.terminal)}</td><td class="num">${price(r.buy, r.buy_outlier, r.buy_avg)}</td><td class="num">${price(r.sell, r.sell_outlier, r.sell_avg)}</td><td title="${esc(r.modified ? new Date(r.modified * 1000).toLocaleString() : '')}">${esc(ageLabel(r.age))}</td><td>${badge(r.confidence)}</td></tr>`).join('')
+  const q = $('search').value.toLowerCase(), hide = $('hideLow').checked, kind = $('kindFilter').value;
+  const rows = market.filter(r => (!hide || r.confidence !== 'low') && (!kind || (r.kind || 'trade') === kind) && (r.commodity + ' ' + r.terminal).toLowerCase().includes(q)).slice(0, 500);
+  $('marketRows').innerHTML = rows.map(r => `<tr><td><b>${ctag(r.commodity, r.kind)}</b></td><td>${esc(r.terminal)}</td><td class="num">${price(r.buy, r.buy_outlier, r.buy_avg)}</td><td class="num">${price(r.sell, r.sell_outlier, r.sell_avg)}</td><td title="${esc(r.modified ? new Date(r.modified * 1000).toLocaleString() : '')}">${esc(ageLabel(r.age))}</td><td>${badge(r.confidence)}</td></tr>`).join('')
     || `<tr><td colspan="6" class="muted">${market.length ? 'No matches.' : 'No market data yet.'}</td></tr>`;
 }
 $('search').oninput = renderMarket;
 $('hideLow').onchange = renderMarket;
+$('kindFilter').onchange = renderMarket;
 
 // ---------- routes ----------
 function calculate() {
   const list = currentRoutes();
-  $('routeRows').innerHTML = list.map((r, i) => `<tr data-i="${i}"><td><b>${esc(r.commodity)}</b></td><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td class="num">${fmt(r.scu)}</td><td class="num">${fmt(r.investment)}</td><td class="num pos">+${fmt(r.profit)}</td><td class="num">${fmt(r.hour)}</td><td class="num">${fmt(r.share)}</td><td>${badge(r.confidence)}</td></tr>`).join('')
+  $('routeRows').innerHTML = list.map((r, i) => `<tr data-i="${i}"><td><b>${ctag(r.commodity)}</b></td><td>${esc(r.from)}</td><td>${esc(r.to)}</td><td class="num">${fmt(r.scu)}</td><td class="num">${fmt(r.investment)}</td><td class="num pos">+${fmt(r.profit)}</td><td class="num">${fmt(r.hour)}</td><td class="num">${fmt(r.share)}</td><td>${badge(r.confidence)}</td></tr>`).join('')
     || `<tr><td colspan="9" class="muted">No profitable routes with these settings.</td></tr>`;
   $('routeRows').querySelectorAll('tr[data-i]').forEach(tr => tr.onclick = () => {
     $('routeRows').querySelectorAll('tr').forEach(x => x.classList.remove('sel')); tr.classList.add('sel');
@@ -154,6 +167,61 @@ function calculate() {
   });
   $('routePlan').innerHTML = '';
 }
+
+// ---------- mining ----------
+let families = [];
+function oreOptions() {
+  // Every ore UEX knows about is listed, even ones nobody has reported a price for yet.
+  families = oreFamilies(flags, market);
+  const want = $('ore').value || load('ore', '');
+  const priced = f => market.some(r => (r.commodity === f.raw || r.commodity === f.refined) && r.sell > 0);
+  $('ore').replaceChildren(...families.map(f => new Option(f.name + (priced(f) ? '' : ' (no prices yet)'), f.name)));
+  const top = bestOres(market, isOre)[0];
+  const topFam = top && families.find(f => f.raw === top.commodity || f.refined === top.commodity);
+  $('ore').value = families.some(f => f.name === want) ? want : topFam ? topFam.name : families[0]?.name || '';
+}
+function family() { return families.find(f => f.name === $('ore').value); }
+function formLabel(f, form) { return form === 'raw' ? (f.refined ? `raw ${f.name}` : f.name) : `refined ${f.name}`; }
+function spotHTML(x, best) {
+  return `<li><div class="what"><b>${esc(x.terminal)}</b>${x.refinery ? '<span class="tagsm">refinery</span>' : ''}<span>${x.where ? esc(x.where) + ' · ' : ''}${fmt2(x.price)} aUEC/SCU · ${esc(ageLabel(x.age))}</span></div><div class="amt">${fmt(x.total)}<br><span class="vs">${fmt2((x.price / best.price - 1) * 100)}% vs best</span></div></li>`;
+}
+function renderMining() {
+  const f = family(), scu = +$('oreScu').value, conf = $('oreConf').value;
+  try { localStorage.setItem('qex:ore', JSON.stringify($('ore').value)); } catch {}
+  const radios = [...document.querySelectorAll('#formPick input')];
+  for (const r of radios) r.disabled = !f || !f[r.value];
+  let form = radios.find(r => r.checked)?.value;
+  if (f && !f[form]) { form = f.raw ? 'raw' : 'refined'; radios.find(r => r.value === form).checked = true; }
+  const name = f && f[form], other = form === 'raw' ? 'refined' : 'raw';
+  const spots = name ? sellSpots(market, name, scu, conf) : [];
+  if (!f) $('oreBest').innerHTML = emptyHTML('No ore prices yet.');
+  else if (!spots.length) $('oreBest').innerHTML = emptyHTML(`No place to sell ${formLabel(f, form)} with fresh prices. Try "Include old prices".`);
+  else {
+    const b = spots[0];
+    $('oreBest').innerHTML = `<div class="ore-best"><p class="muted small">Selling <b>${esc(name)}</b>${form === 'raw' && f.refined ? ' (unrefined)' : ''}</p>
+      <div class="profit">${fmt(b.total)} <small>aUEC for ${fmt2(scu)} SCU</small></div>
+      <div class="facts"><span>Haul it to <b>${esc(b.terminal)}</b>${b.refinery ? ' <span class="tagsm">refinery</span>' : ''}</span><span><b>${fmt2(b.price)}</b> aUEC/SCU</span><span>Reported <b>${esc(ageLabel(b.age))}</b></span>${badge(b.confidence)}</div>
+      ${b.where ? `<span class="where">Location: ${esc(b.where)}</span>` : ''}</div>`;
+  }
+  $('oreSpots').innerHTML = spots.slice(1, 8).map(x => spotHTML(x, spots[0])).join('');
+  const alt = f && f[other] ? sellSpots(market, f[other], scu, conf)[0] : null;
+  $('oreCompare').innerHTML = !alt ? '' : form === 'raw'
+    ? `For comparison, <b>refined ${esc(f.name)}</b> sells for up to <b>${fmt2(alt.price)}</b> aUEC/SCU at ${esc(alt.terminal)}. Refining takes time and a fee, and you get less SCU back, so only refine if the gap covers that.`
+    : `For comparison, <b>raw ${esc(f.name)}</b> sells for up to <b>${fmt2(alt.price)}</b> aUEC/SCU at ${esc(alt.terminal)}.`;
+  const best = n => n ? sellSpots(market, n, 1, conf)[0] : null;
+  $('oreRows').innerHTML = families.map(fm => ({fm, r: best(fm.raw), d: best(fm.refined)}))
+    .sort((a, b) => Math.max(b.r?.price || 0, b.d?.price || 0) - Math.max(a.r?.price || 0, a.d?.price || 0) || a.fm.name.localeCompare(b.fm.name))
+    .map(({fm, r, d}) => `<tr data-c="${esc(fm.name)}" data-f="${r ? 'raw' : 'refined'}"><td><b>${esc(fm.name)}</b>${isIllegal(fm.raw) || isIllegal(fm.refined) ? '<span class="tagsm illegal">illegal</span>' : ''}${!r && !d ? '<span class="where">no prices reported yet</span>' : fm.refined ? '' : '<span class="where">sold as-is</span>'}</td>
+      <td class="num">${r ? fmt2(r.price) : '<span class="muted">—</span>'}</td><td>${r ? esc(r.terminal) + ' ' + badge(r.confidence) : ''}</td>
+      <td class="num">${d ? fmt2(d.price) : '<span class="muted">—</span>'}</td><td>${d ? esc(d.terminal) + ' ' + badge(d.confidence) : ''}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">No ore prices yet.</td></tr>';
+  $('oreRows').querySelectorAll('tr[data-c]').forEach(tr => tr.onclick = () => {
+    $('ore').value = tr.dataset.c; document.querySelector(`#formPick input[value="${tr.dataset.f}"]`).checked = true;
+    renderMining(); $('mineForm').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+  });
+}
+for (const id of ['ore', 'oreScu', 'oreConf', 'formPick']) $(id).addEventListener('input', renderMining);
+$('mineForm').onsubmit = e => e.preventDefault();
 
 // ---------- trends ----------
 function draw() {
@@ -231,7 +299,7 @@ $('notifyBtn').onclick = () => { if ('Notification' in window) Notification.requ
 if (!('Notification' in window)) $('notifyBtn').hidden = true;
 
 // ---------- data ----------
-function update() { savePlan(); renderDashboard(); renderMarket(); if ($('routes').classList.contains('active')) calculate(); checkAlerts(); }
+function update() { savePlan(); renderDashboard(); renderMarket(); if ($('view-routes').classList.contains('active')) calculate(); checkAlerts(); }
 function setStatus(m) {
   const pill = $('status');
   pill.className = 'pill ' + (m.sync === 'ok' ? 'ok' : m.sync === 'stale' ? 'stale' : 'down');
@@ -247,7 +315,7 @@ function setStatus(m) {
 async function refresh() {
   try {
     const [m, h] = await Promise.all(['/api/market', '/api/history'].map(async url => { const r = await fetch(url); if (!r.ok) throw Error('API error'); return r.json(); }));
-    market = m.rows; history = h; setStatus(m);
+    market = m.rows; history = h; flags = m.commodities || {}; moves = m.movers || []; setStatus(m); oreOptions();
     const commodities = [...new Set(market.map(r => r.commodity))].sort();
     const old = $('commodity').value;
     $('commodity').replaceChildren(...commodities.map(x => new Option(x, x))); if (old) $('commodity').value = old;
@@ -256,7 +324,7 @@ async function refresh() {
     const want = $('from').value || $('from').dataset.want || '';
     $('from').replaceChildren(new Option('Anywhere', ''), ...terminals.map(t => new Option(t, t)));
     $('from').value = terminals.includes(want) ? want : '';
-    update(); draw(); localRender();
+    update(); draw(); localRender(); renderMining();
   } catch (e) {
     $('status').className = 'pill down'; $('status').textContent = 'Can\'t reach server · retrying';
   }

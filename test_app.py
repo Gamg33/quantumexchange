@@ -18,6 +18,20 @@ def uex(rows, status='ok'):
     return response
 
 
+def api(trade, raw=(), commodities=(), raw_status='ok', terminals=()):
+    """Patch urlopen so each UEX endpoint gets its own response."""
+    def route(req, timeout=None):
+        url = req.full_url
+        if url.endswith('commodities_raw_prices_all'):
+            return uex(list(raw), raw_status)
+        if url.endswith('commodities'):
+            return uex(list(commodities))
+        if url.endswith('terminals'):
+            return uex(list(terminals))
+        return uex(trade) if isinstance(trade, list) else trade
+    return patch('urllib.request.urlopen', side_effect=route)
+
+
 # Shaped like the documented commodities_prices_all output.
 GOLD_A = {'id_commodity': 1, 'id_terminal': 10, 'commodity_name': 'Gold', 'terminal_name': 'A',
           'price_buy': 10, 'price_buy_avg': 10.5, 'price_sell': 0, 'price_sell_avg': 0,
@@ -37,7 +51,7 @@ class Collector(unittest.TestCase):
         self.dir.cleanup()
 
     def test_collect_stores_documented_fields(self):
-        with patch('urllib.request.urlopen', return_value=uex([GOLD_A])):
+        with api([GOLD_A]):
             self.assertEqual(app.collect(), (1, 0))
         with app.connect() as c:
             row = c.execute('SELECT buy, buy_avg, scu_buy, container_sizes, modified FROM snapshots').fetchone()
@@ -48,13 +62,13 @@ class Collector(unittest.TestCase):
                dict(GOLD_A, terminal_name='C', price_buy='abc'),
                dict(GOLD_A, terminal_name='D', price_buy=0, price_sell=0),
                {'commodity_name': 'Gold'}]
-        with patch('urllib.request.urlopen', return_value=uex([GOLD_A] + bad)):
+        with api([GOLD_A] + bad):
             self.assertEqual(app.collect(), (1, 4))
 
     def test_failed_sync_is_recorded_and_keeps_old_data(self):
-        with patch('urllib.request.urlopen', return_value=uex([GOLD_A])):
+        with api([GOLD_A]):
             app.collect()
-        with patch('urllib.request.urlopen', return_value=uex([], status='requests_limit_reached')):
+        with api(uex([], status='requests_limit_reached')):
             with self.assertRaises(ValueError):
                 app.collect()
         with app.connect() as c:
@@ -64,7 +78,7 @@ class Collector(unittest.TestCase):
 
     def test_market_annotates_rows(self):
         stale = dict(GOLD_A, terminal_name='Old', date_modified=NOW - 10 * 86400)
-        with patch('urllib.request.urlopen', return_value=uex([GOLD_A, stale])), \
+        with api([GOLD_A, stale]), \
                 patch('time.time', return_value=NOW):
             app.collect()
             with app.connect() as c:
@@ -74,6 +88,50 @@ class Collector(unittest.TestCase):
         self.assertEqual(by['Old']['freshness'], 'stale')
         self.assertEqual(data['confidence'], {'low': 1, 'medium': 0, 'high': 1})
         self.assertEqual(data['sync'], 'ok')
+
+
+    def test_ore_prices_and_flags(self):
+        ore = {'commodity_name': 'Quantanium (Ore)', 'terminal_name': 'CRU-L1 Refinery', 'id_terminal': 7, 'price_sell': 88,
+               'price_sell_avg': 85, 'date_modified': NOW - 300}
+        flags = [{'name': 'Quantanium (Ore)', 'id': 5, 'is_raw': 1, 'is_extractable': 1},
+                 {'name': 'Gold', 'id': 1, 'is_refined': 1, 'is_mineral': 1}]
+        terms = [{'id': 7, 'name': 'CRU-L1 Refinery', 'star_system_name': 'Stanton', 'planet_name': 'Crusader',
+                  'orbit_name': 'CRU-L1', 'is_refinery': 1}]
+        with api([GOLD_A], raw=[ore], commodities=flags, terminals=terms), patch('time.time', return_value=NOW):
+            self.assertEqual(app.collect(), (2, 0))
+            with app.connect() as c:
+                data = app.market(c, NOW)
+        kinds = {r['commodity']: r['kind'] for r in data['rows']}
+        self.assertEqual(kinds, {'Gold': 'trade', 'Quantanium (Ore)': 'raw'})
+        self.assertEqual(data['commodities']['Quantanium (Ore)']['is_raw'], 1)
+        self.assertEqual(data['commodities']['Gold']['is_mineral'], 1)
+        where = {r['commodity']: (r['system'], r['planet'], r['orbit'], r['is_refinery']) for r in data['rows']}
+        self.assertEqual(where['Quantanium (Ore)'], ('Stanton', 'Crusader', 'CRU-L1', 1))
+        self.assertEqual(where['Gold'], (None, None, None, None))
+
+    def test_ore_failure_keeps_trade_prices(self):
+        with api([GOLD_A], raw_status='requests_limit_reached'):
+            self.assertEqual(app.collect(), (1, 0))
+        with app.connect() as c:
+            data = app.market(c, int(time.time()))
+        self.assertEqual(len(data['rows']), 1)
+        self.assertIn('ore prices', data['last_error'])
+
+
+    def test_movers_compare_each_terminal_with_itself(self):
+        def snap(t, a_price, b_price, extra=()):
+            trade = [dict(GOLD_A, terminal_name='A', price_sell=a_price, price_buy=0, date_modified=t - 60),
+                     dict(GOLD_A, terminal_name='B', price_sell=b_price, price_buy=0, date_modified=t - 60), *extra]
+            with api(trade), patch('time.time', return_value=t):
+                app.collect()
+        snap(NOW - 25 * 3600, 100, 200)
+        # A third terminal with a huge price joins later: an average would jump, the median per terminal doesn't.
+        snap(NOW, 110, 210, [dict(GOLD_A, terminal_name='C', price_sell=900, price_buy=0, date_modified=NOW - 60)])
+        with app.connect() as c:
+            m = app.movers(c)
+        self.assertEqual(len(m), 1)
+        self.assertEqual(m[0]['terminals'], 2)
+        self.assertAlmostEqual(m[0]['pct'], 7.5)
 
 
 class Quality(unittest.TestCase):
